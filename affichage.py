@@ -7,6 +7,7 @@ class Affichage:
 
     def afficher(self, ligne1="", ligne2=""):
         self.lcd.clear()
+        self.lcd.cursor_pos = (0,0)
         self.lcd.write_string(ligne1)
         if ligne2:
             self.lcd.crlf()
@@ -15,4 +16,3 @@ class Affichage:
     def eteindre(self):
         self.lcd.clear()
         self.lcd.backlight_enabled = False
-

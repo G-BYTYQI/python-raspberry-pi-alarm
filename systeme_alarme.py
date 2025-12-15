@@ -5,10 +5,12 @@ from buzzer import BuzzerAlarme
 from capteur import CapteurPorte
 from camera import CameraSurveillance
 from clavier import Clavier
-import RPi.GPIO as GPIO
 
 
 class SystemeAlarme:
+    CODE = "1234"
+    DELAI = 30
+
     def __init__(self):
         self.affichage = Affichage()
         self.buzzer = BuzzerAlarme()
@@ -16,97 +18,95 @@ class SystemeAlarme:
         self.clavier = Clavier()
         self.camera = CameraSurveillance()
 
-        self.code_correct = "1234"
-        self.code_actuel = ""
-        self.alarme_active = True
-        self.alarme_declenchee = False
-        self.delai_desactivation = 30
-
+        self.active = True
         self.affichage.afficher("Alarme :", "ACTIVE")
-        print("✅ Système d'alarme initialisé")
+        print("Systeme alarme pret")
 
-    # --- SAISIE CODE ---
+    # ------------------ CODE ------------------
+
     def saisir_code(self):
-        self.affichage.afficher("Mot de passe :", "")
-        self.code_actuel = ""
+        self.affichage.afficher("Code :", "")
+        code = ""
 
-        while len(self.code_actuel) < 4:
+        sleep(0.3)  # laisse retomber la touche C
+
+        while len(code) < 4:
             touche = self.clavier.lire_touche()
             if touche and touche.isdigit():
-                self.code_actuel += touche
-                self.affichage.afficher("Mot de passe :", "*" * len(self.code_actuel))
+                code += touche
+                self.affichage.afficher("Code :", "*" * len(code))
                 self.buzzer.bip(0.05)
             sleep(0.1)
 
-        return self.code_actuel == self.code_correct
+        return code == self.CODE
 
-    # --- CHANGEMENT MODE ---
-    def basculer_mode(self):
+    # ------------------ MODES ------------------
+
+    def activer(self):
+        self.active = True
+        self.affichage.afficher("Alarme :", "ACTIVE")
+        self.buzzer.bip(0.3)
+
+    def desactiver(self):
+        self.active = False
+        self.affichage.afficher("Alarme :", "OFF")
+        self.buzzer.bip(0.3)
+
+    def toggle(self):
         if self.saisir_code():
-            self.alarme_active = not self.alarme_active
-            etat = "ACTIVE" if self.alarme_active else "OFF"
-            self.affichage.afficher("Alarme :", etat)
-            self.buzzer.bip(0.3)
+            if self.active:
+                self.desactiver()
+            else:
+                self.activer()
         else:
-            self.affichage.afficher("Code incorrect", "")
+            self.affichage.afficher("Code faux", "")
             self.buzzer.bip(0.5)
             sleep(2)
-            self.affichage.afficher("Alarme :", "ACTIVE" if self.alarme_active else "OFF")
+            self.affichage.afficher("Alarme :", "ACTIVE" if self.active else "OFF")
 
-    # --- DECLENCHEMENT ---
-    def declencher(self):
-        self.alarme_declenchee = True
-        self.affichage.afficher("!!! ALARME !!!", "Appuyez sur C")
-        print(" ALARME DÉCLENCHÉE")
+    # ------------------ INTRUSION ------------------
 
-        while self.alarme_declenchee:
-            self.buzzer.bip(0.2)
+    def gerer_intrusion(self):
+        self.affichage.afficher("Delai 30s...", "Code requis")
+        debut = time()
+
+        video = self.camera.enregistrer_video(duree=5, prefixe="intrusion")
+
+        while time() - debut < self.DELAI:
             touche = self.clavier.lire_touche()
             if touche == "C":
                 if self.saisir_code():
                     self.desactiver()
-                    break
+                    if video and os.path.exists(video):
+                        os.remove(video)
+                    return
+            sleep(0.1)
 
-    # --- DESACTIVER ---
-    def desactiver(self):
-        self.alarme_active = False
-        self.alarme_declenchee = False
-        self.affichage.afficher("Alarme :", "OFF")
-        self.buzzer.bip(0.3)
-        sleep(1)
-        print(" Alarme désactivée")
+        self.declencher_alarme()
 
-    # --- BOUCLE PRINCIPALE ---
+    def declencher_alarme(self):
+        self.affichage.afficher("!!! ALARME !!!", "Code requis")
+
+        while True:
+            self.buzzer.bip(0.2)
+            touche = self.clavier.lire_touche()
+            if touche == "C" and self.saisir_code():
+                self.desactiver()
+                return
+
+    # ------------------ BOUCLE ------------------
+
     def boucle(self):
-        print("Boucle principale en cours... (Ctrl+C pour quitter)")
+        print("Boucle principale lancee")
+
         while True:
             touche = self.clavier.lire_touche()
 
-            # Touche C = mode activation/désactivation
             if touche == "C":
-                self.basculer_mode()
+                self.toggle()
 
-            # Détection d’ouverture si alarme active
-            if self.capteur.est_ouverte() and self.alarme_active:
-                self.affichage.afficher("Delai 30s...", "Désactivez vite !")
-                self.buzzer.bip(0.1)
-                debut = time()
-                video_path = self.camera.enregistrer_video(duree=5, prefixe="intrusion")
-
-                while time() - debut < self.delai_desactivation:
-                    touche = self.clavier.lire_touche()
-                    if touche == "C":
-                        if self.saisir_code():
-                            self.desactiver()
-                            if video_path and os.path.exists(video_path):
-                                os.remove(video_path)
-                                print(" Vidéo supprimée")
-                            break
-                    sleep(0.1)
-                else:
-                    self.declencher()
+            if self.active and self.capteur.est_ouverte():
+                self.gerer_intrusion()
 
             sleep(0.05)
-
-
 

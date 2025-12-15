@@ -33,8 +33,7 @@ class Clavier:
             for j, c in enumerate(self.COLS):
                 if GPIO.input(c) == GPIO.HIGH:
                     touche = self.KEYS[i][j]
-                    print(f"Touche détectée : {touche}")
-
+                   
                     # Anti-rebond : attendre que la touche soit relâchée
                     while GPIO.input(c) == GPIO.HIGH:
                         sleep(0.05)
